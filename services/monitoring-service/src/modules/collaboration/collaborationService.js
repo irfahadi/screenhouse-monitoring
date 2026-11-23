@@ -143,8 +143,10 @@ async function handleCommand(msg) {
 
 // --- mission/status ---------------------------------------------------------
 async function handleStatus(msg, topic) {
-  if (!msg?.m_id || !msg?.st || msg.seq == null) return invalid("status", "m_id/st/seq kosong", msg);
+  if (!msg?.m_id || !msg?.st) return invalid("status", "m_id/st kosong", msg);
   if (!VALID_STATUS.has(msg.st)) return invalid("status", `st tidak dikenal: ${msg.st}`, msg);
+
+  const effectiveSeq = msg.seq != null ? num(msg.seq) : Math.floor(Date.now() / 1000);
 
   // Ambil houseCode dari msg.h_id atau prefix topic (mis. "gh01/mission/status")
   let houseCode = msg.h_id;
@@ -164,14 +166,15 @@ async function handleStatus(msg, topic) {
     houseCode: effectiveHouseCode,
   });
   const eventTs = toIsoOrNull(msg.ts);
+  const statusMsgWithSeq = { ...msg, seq: effectiveSeq };
   const ins = await pool.query(
     `INSERT INTO robot_mission_events
        (mission_id, idemp_key, status, progress_pct, current_tray, battery, seq, event_ts)
      VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, NOW()))
      ON CONFLICT (idemp_key) DO NOTHING
      RETURNING id`,
-    [m.id, idempKey.status(msg), msg.st, num(msg.pct), num(msg.cur_tray), num(msg.bat),
-      num(msg.seq), eventTs]
+    [m.id, idempKey.status(statusMsgWithSeq), msg.st, num(msg.pct), num(msg.cur_tray), num(msg.bat),
+      effectiveSeq, eventTs]
   );
   if (!ins.rows[0]) return { ok: true, duplicate: true };
 
@@ -194,12 +197,12 @@ async function handleStatus(msg, topic) {
                              ELSE completed_at END,
         updated_at    = NOW()
       WHERE id = $1
-        AND (last_seq IS NULL OR last_seq < $7)
+        AND (last_seq IS NULL OR last_seq < $7 OR $7 >= 1000000000)
         AND NOT (status = ANY($9::text[]) AND NOT ($2 = ANY($9::text[])))
         AND status <> 'CANCELLED'
       RETURNING ${MISSION_COLUMNS}`,
     [m.id, msg.st, num(msg.pct), num(msg.cur_tray), num(msg.bat), msg.r_id ?? null,
-      num(msg.seq), eventTs, [...TERMINAL], screenhouseId, effectiveHouseCode]
+      effectiveSeq, eventTs, [...TERMINAL], screenhouseId, effectiveHouseCode]
   );
   const mission = upd.rows[0];
   if (mission) {
@@ -211,10 +214,13 @@ async function handleStatus(msg, topic) {
 
 // --- mission/result ---------------------------------------------------------
 async function handleResult(msg, topic) {
-  if (!msg?.m_id || msg.tray_id == null || msg.seq == null) {
-    return invalid("result", "m_id/tray_id/seq kosong", msg);
+  const trayIdRaw = msg.tray_id ?? msg.t_idx;
+  if (!msg?.m_id || trayIdRaw == null) {
+    return invalid("result", "m_id/tray_id kosong", msg);
   }
-  if (!VALID_LABEL.has(msg.label)) return invalid("result", `label tidak dikenal: ${msg.label}`, msg);
+  const effectiveLabel = (msg.label || msg.status || "").toUpperCase();
+  if (!VALID_LABEL.has(effectiveLabel)) return invalid("result", `label tidak dikenal: ${effectiveLabel}`, msg);
+  const effectiveSeq = msg.seq != null ? num(msg.seq) : Math.floor(Date.now() / 1000);
 
   let houseCode = msg.h_id;
   if (!houseCode && topic) {
@@ -231,7 +237,7 @@ async function handleResult(msg, topic) {
     screenhouseId, houseCode: effectiveHouseCode,
   });
   const finalScreenhouseId = m.screenhouse_id ?? screenhouseId;
-  const trayNo = Number(msg.tray_id);
+  const trayNo = Number(trayIdRaw);
   // Tray n ↔ sensor node "<h_id>-Tnn" (konvensi kode node repo).
   const lookupPrefix = (effectiveHouseCode === "GH01" || !effectiveHouseCode) ? "SH90" : effectiveHouseCode;
   const node = await pool.query(
@@ -245,8 +251,8 @@ async function handleResult(msg, topic) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, COALESCE($11::timestamptz, NOW()))
      ON CONFLICT (idemp_key) DO NOTHING
      RETURNING *`,
-    [m.id, finalScreenhouseId, node.rows[0]?.id ?? null, trayNo, msg.label, num(msg.conf),
-      num(msg.h_cm), num(msg.anom) ?? 0, num(msg.seq), idempKey.result({ ...msg, h_id: effectiveHouseCode }), toIsoOrNull(msg.ts)]
+    [m.id, finalScreenhouseId, node.rows[0]?.id ?? null, trayNo, effectiveLabel, num(msg.conf),
+      num(msg.h_cm), num(msg.anom) ?? 0, effectiveSeq, idempKey.result({ ...msg, tray_id: trayNo, seq: effectiveSeq, h_id: effectiveHouseCode }), toIsoOrNull(msg.ts)]
   );
   const inspection = ins.rows[0];
   if (!inspection) return { ok: true, duplicate: true };
