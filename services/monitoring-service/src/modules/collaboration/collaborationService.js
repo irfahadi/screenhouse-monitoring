@@ -218,7 +218,8 @@ async function handleResult(msg, topic) {
   if (!msg?.m_id || trayIdRaw == null) {
     return invalid("result", "m_id/tray_id kosong", msg);
   }
-  const effectiveLabel = (msg.label || msg.status || "").toUpperCase();
+  let effectiveLabel = (msg.label || msg.status || "").toUpperCase().trim().replace(/[\s\-]+/g, "_");
+  if (effectiveLabel === "UNKNOWN" || effectiveLabel === "TIDAKBAGUS") effectiveLabel = "TIDAK_BAGUS";
   if (!VALID_LABEL.has(effectiveLabel)) return invalid("result", `label tidak dikenal: ${effectiveLabel}`, msg);
   const effectiveSeq = msg.seq != null ? num(msg.seq) : Math.floor(Date.now() / 1000);
 
