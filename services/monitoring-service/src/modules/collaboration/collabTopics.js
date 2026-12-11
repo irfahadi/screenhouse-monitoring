@@ -68,21 +68,43 @@ const idempKey = {
   actuator: (m) => `${m.h_id}/${m.act_id}/act/${m.seq}`,
 };
 
+/** Normalisasi h_id perangkat ("GH01"/"gh01" → "SH90"). */
+function normalizeHouseId(rawHouseId) {
+  const s = String(rawHouseId).trim();
+  return s.toUpperCase() === "GH01" ? "SH90" : s;
+}
+
+/** Normalisasi n_id angka (1 → "SH90-T01") ke format node_code di DB. */
+function normalizeNodeId(rawNodeId, houseId) {
+  if (typeof rawNodeId === "number" && Number.isInteger(rawNodeId) && rawNodeId >= 0) {
+    return `${houseId}-T${String(rawNodeId).padStart(2, "0")}`;
+  }
+  const s = String(rawNodeId).trim();
+  if (/^\d+$/.test(s)) {
+    return `${houseId}-T${s.padStart(2, "0")}`;
+  }
+  return s;
+}
+
 /**
  * Terjemahkan telemetry/env (kunci ringkas) ke payload ingest internal.
- * sn → nutrient, sm → soil_moisture, ah → air_humidity, t → air_temperature, uv → uv_index.
- * n → nitrogen, p → phosphorus, k → potassium, ec → conductivity, ph → soil_ph, st → soil_temperature.
+ * sn → nutrient, sm → soil_moisture, ah → air_humidity, t/at → air_temperature, uv → uv_index.
+ * n → nitrogen, p → phosphorus, k → potassium, ec → conductivity, ph → soil_ph, st → soil_temperature,
+ * lux → light_intensity.
  */
 function adaptTelemetry(msg) {
-  if (!msg || !msg.h_id || !msg.n_id) return null;
+  if (!msg || !msg.h_id || msg.n_id == null || msg.n_id === "") return null;
+  const houseId = normalizeHouseId(msg.h_id);
+  const nodeId = normalizeNodeId(msg.n_id, houseId);
   return {
-    node_id: String(msg.n_id),
-    destination_id: sinkCodeOf(msg.h_id),
+    node_id: nodeId,
+    destination_id: sinkCodeOf(houseId),
     nutrient: num(msg.sn),
     soil_moisture: num(msg.sm),
     air_humidity: num(msg.ah),
-    air_temperature: num(msg.t),
+    air_temperature: num(msg.t) ?? num(msg.at),
     uv_index: num(msg.uv),
+    light_intensity: num(msg.lux),
     // Parameter tanah tambahan (NPK, EC, pH, suhu tanah)
     nitrogen: num(msg.n),
     phosphorus: num(msg.p),
@@ -91,7 +113,7 @@ function adaptTelemetry(msg) {
     soil_ph: num(msg.ph),
     soil_temperature: num(msg.st),
     measured_at: toIsoOrNull(msg.ts),
-    idemp_key: msg.seq != null ? idempKey.telemetry(msg) : null,
+    idemp_key: msg.seq != null ? idempKey.telemetry({ ...msg, h_id: houseId, n_id: nodeId }) : null,
   };
 }
 
