@@ -24,6 +24,7 @@ function connectCollabMqtt(enqueueIngest, enqueueCollab) {
   });
   const baseTopics = Object.values(TOPICS);
   const wildcardTopics = [
+    "+/telemetry/env",
     "+/mission/status",
     "+/mission/result",
     "+/agent/mission/status",

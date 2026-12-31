@@ -201,10 +201,15 @@ function OperatorDashboard() {
   const prevAttentionCountRef = useRef(null);
 
   const loadMapSummary = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
     try {
       setSummaryRefreshing(true);
       setMapSummaryLoading(true);
-      const res = await fetch(`${API_URL}/sensor-data/map-summary`);
+      const res = await fetch(`${API_URL}/sensor-data/map-summary`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
       const data = await res.json();
       if (!Array.isArray(data)) return;
       setMapSummary(

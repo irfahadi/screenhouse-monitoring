@@ -17,6 +17,7 @@ test("adaptTelemetry memetakan kunci ringkas Tabel 3.3 ke kolom sensor_data", ()
       air_humidity: 74,
       air_temperature: 28.4,
       uv_index: 3.2,
+      light_intensity: null,
       nitrogen: null,
       phosphorus: null,
       potassium: null,
@@ -55,6 +56,55 @@ test("kode rumah <-> kode sink; topik -> jenis pesan", () => {
   assert.strictEqual(t.kindOf("gh01/agent/mission/status"), "status");
   assert.strictEqual(t.kindOf("gh01/agent/mission/result"), "result");
   assert.strictEqual(t.kindOf("gh01/agent/mission/command"), "command");
+  assert.strictEqual(t.kindOf("gh01/telemetry/env"), "telemetry");
   assert.strictEqual(t.kindOf("screenhouse/1/sensor"), null);
   assert.strictEqual(t.adaptTelemetry({ n_id: "x" }), null);
+});
+
+test("adaptTelemetry memetakan payload Sink Node RW612 (GH01, n_id angka, at, lux)", () => {
+  const now = Date.now();
+  const d = t.adaptTelemetry({
+    h_id: "GH01",
+    n_id: 1,
+    seq: 12,
+    ts: now,
+    sm: 72.5,
+    st: 26.5,
+    ec: 450,
+    ph: 6.2,
+    n: 35,
+    p: 20,
+    k: 30,
+    at: 29.4,
+    ah: 68.0,
+    lux: 12000,
+    rssi: -72,
+  });
+
+  assert.deepStrictEqual(
+    { ...d, measured_at: undefined },
+    {
+      node_id: "SH90-T01",
+      destination_id: "SH90-SINK",
+      nutrient: null,
+      soil_moisture: 72.5,
+      air_humidity: 68,
+      air_temperature: 29.4,
+      uv_index: null,
+      light_intensity: 12000,
+      nitrogen: 35,
+      phosphorus: 20,
+      potassium: 30,
+      conductivity: 450,
+      soil_ph: 6.2,
+      soil_temperature: 26.5,
+      measured_at: undefined,
+      idemp_key: "SH90/SH90-T01/tel/12",
+    }
+  );
+
+  const lower = t.adaptTelemetry({ h_id: "gh01", n_id: 4, t: 27.1, at: 29.4 });
+  assert.strictEqual(lower.destination_id, "SH90-SINK");
+  assert.strictEqual(lower.node_id, "SH90-T04");
+  assert.strictEqual(lower.air_temperature, 27.1);
 });
